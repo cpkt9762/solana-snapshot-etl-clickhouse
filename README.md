@@ -1,139 +1,129 @@
-# Solana Snapshot gPA 🧙
+# solana-snapshot-etl-clickhouse
 
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue?style=flat-square)](#license)
 
-**`solana-snapshot-gpa` efficiently extracts specific accounts in a snapshot** to load them into an external system.
+Extract accounts from Solana snapshot files and load them into ClickHouse for fast repeated queries.
 
-## Motivation
+Built on top of [solana-snapshot-etl](https://github.com/terorie/solana-snapshot-etl), extended with ClickHouse bulk ingestion, parallel writer architecture, and `getProgramAccounts`-style filtering.
 
-Solana nodes periodically backup their account database into a `.tar.zst` "snapshot" stream.
-If you run a node yourself, you've probably seen a snapshot file such as this one already:
+## Features
 
-```
-snapshot-139240745-D17vR2iksG5RoLMfTX7i5NwSsr4VpbybuX1eqzesQfu2.tar.zst
-```
-
-A full snapshot file contains a copy of all accounts at a specific slot state (in this case slot `139240745`).
-
-Historical accounts data is relevant to blockchain analytics use-cases and event tracing.
-Despite archives being readily available, the ecosystem was missing an easy-to-use tool to access snapshot data.
-
-@terorie have created solana-snapshot-etl, and it is great tool.
-
-In using [solana-snapshot-etl](https://github.com/terorie/solana-snapshot-etl),
-I found it useful to be able to filter accounts by criteria such as getProgramAccounts and get data for accounts with any pubkey.
-solana-snapshot-gpa is a tool for this purpose. solana-snapshot-gpa is based on solana-snapshot-etl.
+- **ClickHouse ingestion**: bulk-writes via HTTP RowBinary, 4 parallel writers, ~1.1B rows in ~27 minutes on a 16-core machine
+- **CSV output**: stream accounts directly to stdout
+- **Filtering**: filter by pubkey, owner program, account size, and `memcmp` byte patterns
+- **Incremental snapshots**: supports both full and incremental `.tar.zst` snapshot files
 
 ## Building
 
 ```shell
-git clone https://github.com/everlastingsong/solana-snapshot-gpa
-cd solana-snapshot-gpa
-cargo build
+git clone https://github.com/cpkt9762/solana-snapshot-etl-clickhouse
+cd solana-snapshot-etl-clickhouse
+cargo build --release
+```
+
+Cross-compile for Linux (from macOS):
+
+```shell
+cargo zigbuild --release --target x86_64-unknown-linux-gnu
+```
+
+## ClickHouse Setup
+
+Create the accounts table before ingestion:
+
+```sql
+CREATE TABLE default.accounts (
+    pubkey        String,
+    owner         String,
+    data_len      UInt64,
+    lamports      UInt64,
+    slot          UInt64,
+    id            UInt64,
+    offset        UInt64,
+    write_version UInt64,
+    data          String
+) ENGINE = MergeTree()
+ORDER BY (pubkey, write_version)
+SETTINGS index_granularity = 8192;
 ```
 
 ## Usage
 
-The basic command-line usage is as follows:
+### Ingest snapshot into ClickHouse
 
-```
-# Extract all accounts to CSV
-solana-snapshot-gpa snapshot.tar.zst > result.csv
+```shell
+# full snapshot only
+solana-snapshot-etl-clickhouse --clickhouse-out --clickhouse-url=http://localhost:8123 snapshot.tar.zst
 
-# Build ClickHouse table from snapshot (for fast repeated queries)
-solana-snapshot-gpa --clickhouse-out --clickhouse-url=http://localhost:8123 snapshot.tar.zst
+# full + incremental snapshot
+solana-snapshot-etl-clickhouse --clickhouse-out --clickhouse-url=http://localhost:8123 \
+  --incremental incremental-snapshot-*.tar.zst \
+  snapshot-*.tar.zst
 
-# Query from ClickHouse table
-solana-snapshot-gpa --clickhouse-query --clickhouse-query-url=http://localhost:8123 --pubkey=pubkey1,pubkey2 > result.csv
-
-# Extract specific accounts based on pubkeys
-solana-snapshot-gpa --pubkey=pubkey1,pubkey2,pubkey3 --pubkey=pubkey4,pubkey5 --pubkey=pubkey6 snapshot.tar.zst > result.csv
-
-# Extract specific accounts based on pubkeys (pubkeys are listed in a text file)
-#
-# pubkeys.txt (1 pubkey per line)
-# pubkey1
-# pubkey2
-# pubkey3
-# 
-solana-snapshot-gpa --pubkeyfile=pubkeys.txt snapshot.tar.zst > result.csv
-
-# Extract specific accounts based on owner program with filters
-# owner program = TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA
-# size = 165
-# pubkey stored from the 32nd byte is r21Gamwd9DtyjHeGywsneoQYR39C1VDwrw7tWxHAwh6
-solana-snapshot-gpa --owner=TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA,size:165,memcmp:r21Gamwd9DtyjHeGywsneoQYR39C1VDwrw7tWxHAwh6@32 snapshot.tar.zst > result.csv
-
-# Extract specific accounts based on owner program with filters
-# owner program = whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc
-# size = 44
-# u16(little endian) stored from the 40th byte is 128
-solana-snapshot-gpa --owner=whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc,size:44,memcmp:0x8000@40 snapshot.tar.zst > result.csv
+# parallel mode (recommended for large snapshots)
+solana-snapshot-etl-clickhouse --clickhouse-out --clickhouse-url=http://localhost:8123 \
+  --parallel --threads 14 \
+  --incremental incremental-snapshot-*.tar.zst \
+  snapshot-*.tar.zst
 ```
 
-### Output (CSV)
-* CSV with 7 columns is output.
-* The account data is encoded in base64.
-* The output of the headers can be suppressed using --noheader option.
-* Because of the internal format of the output, called AppendVec, multiple versions of the account with different write_version columns are output. The most recent write_version is appropriate.
+### Query from ClickHouse
 
-```
-pubkey,owner,data_len,lamports,write_version,data
-HT55NVGVTjWmWLjV7BrSMPVZ7ppU8T2xE5nCAZ6YaGad,whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc,44,1197120,492556471222,OEufTI5EvmkT5EH4ORPKaLBjT7Al/eqohzfoQRDRJV41ezN33e4czUAAuAs=
-4kuxsCskbbAvoME1JEdNXJJFWRWP2af2kotyQpmwsVcU,whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc,44,1197120,490748093121,OEufTI5EvmkF3IgGzHvjy10P4GItvoRPV06kXHzKT391zj26u8lAs0AArA0=
-```
-
-### Suppliment
-
-#### How to pick up latest write_version
-
-```
-# extract to result.csv
-solana-snapshot-gpa
- --owner=xxxxxxx
- --owner=xxxxxxx,size:xxxx
- --owner=xxxxxxx,size:xxxx,memcmp:0xffffffff@offset,memcmp:base58@offset
- --pubkey=xxxxxx,xxxxxxxx,xxxxxxx,xxxxxxx,xxxxxxx,xxxxxxxx,xxxxxxx
- --pubkey=xxxxxx,xxxxxxxx,xxxxxxx,xxxxxxx,xxxxxxx,xxxxxxxx,xxxxxxx
- snapshot.tar.zst > result.csv
-
-# pick up latest write_version only
-tail -n +2 result.csv | sort -t, -k5,5nr | awk -F, '!dup[$1]++' > result.latest.csv
-```
-
-#### How to create JSON to load solana-test-validator
-
-```
-# extract to result.csv
-solana-snapshot-gpa
- --owner=xxxxxxx
- --owner=xxxxxxx,size:xxxx
- --owner=xxxxxxx,size:xxxx,memcmp:0xffffffff@offset,memcmp:base58@offset
- --pubkey=xxxxxx,xxxxxxxx,xxxxxxx,xxxxxxx,xxxxxxx,xxxxxxxx,xxxxxxx
- --pubkey=xxxxxx,xxxxxxxx,xxxxxxx,xxxxxxx,xxxxxxx,xxxxxxxx,xxxxxxx
- snapshot.tar.zst > result.csv
-
-# pick up latest write_version only
-tail -n +2 result.csv | sort -t, -k5,5nr | awk -F, '!dup[$1]++' > result.latest.csv
-
-# conver to JSON (directory: accounts)
-mkdir accounts
-cat result.latest.csv | awk -F, -v out="accounts" '{ filename=out"/"$1".json"; print "{\"pubkey\":\"" $1 "\",\"account\":{\"lamports\":" $4 ",\"data\":[\"" $6 "\",\"base64\"],\"owner\":\"" $2 "\",\"executable\":false,\"rentEpoch\":0}}" > filename; close(filename) }'
-
-# startup solana-test-validator with extracted accounts
-solana-test-validator --account-dir accounts --reset 
-```
-
-#### How to use ClickHouse for repeated queries
-
-```bash
-# one-time build from snapshot (requires ClickHouse server running on localhost:8123)
-solana-snapshot-gpa --clickhouse-out --clickhouse-url=http://localhost:8123 snapshot.tar.zst
-
+```shell
 # query by pubkey
-solana-snapshot-gpa --clickhouse-query --clickhouse-query-url=http://localhost:8123 --pubkey=pubkey1,pubkey2
+solana-snapshot-etl-clickhouse --clickhouse-query --clickhouse-query-url=http://localhost:8123 \
+  --pubkey=pubkey1,pubkey2
 
-# query by owner with filters
-solana-snapshot-gpa --clickhouse-query --clickhouse-query-url=http://localhost:8123 \
+# query by owner program with filters
+solana-snapshot-etl-clickhouse --clickhouse-query --clickhouse-query-url=http://localhost:8123 \
   --owner=TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA,size:165,memcmp:0x06@44
 ```
+
+Returns the latest account state (deduped by `write_version`) as CSV.
+
+### Stream to CSV (no ClickHouse)
+
+```shell
+# all accounts
+solana-snapshot-etl-clickhouse snapshot.tar.zst > result.csv
+
+# filter by pubkey
+solana-snapshot-etl-clickhouse --pubkey=pubkey1,pubkey2,pubkey3 snapshot.tar.zst > result.csv
+
+# filter by pubkey file (one pubkey per line)
+solana-snapshot-etl-clickhouse --pubkeyfile=pubkeys.txt snapshot.tar.zst > result.csv
+
+# filter by owner program + memcmp
+solana-snapshot-etl-clickhouse \
+  --owner=TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA,size:165,memcmp:r21Gamwd9DtyjHeGywsneoQYR39C1VDwrw7tWxHAwh6@32 \
+  snapshot.tar.zst > result.csv
+```
+
+### Output format (CSV)
+
+```
+pubkey,owner,data_len,lamports,slot,id,offset,write_version,data
+HT55NVGVTjWmWLjV7BrSMPVZ7ppU8T2xE5nCAZ6YaGad,whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc,44,1197120,139240745,1,0,492556471222,OEufTI5EvmkT5EH4ORPKaLBjT7Al/eqohzfoQRDRJV41ezN33e4czUAAuAs=
+```
+
+- `data` is base64-encoded
+- AppendVec may contain multiple versions of the same account; use the highest `write_version`
+
+### Pick latest write_version from CSV
+
+```shell
+tail -n +2 result.csv | sort -t, -k8,8nr | awk -F, '!dup[$1]++' > result.latest.csv
+```
+
+### Load accounts into solana-test-validator
+
+```shell
+mkdir accounts
+awk -F, 'NR>1 { file="accounts/"$1".json"; print "{\"pubkey\":\""$1"\",\"account\":{\"lamports\":"$4",\"data\":[\""$9"\",\"base64\"],\"owner\":\""$2"\",\"executable\":false,\"rentEpoch\":0}}" > file; close(file) }' result.latest.csv
+
+solana-test-validator --account-dir accounts --reset
+```
+
+## License
+
+Apache-2.0
