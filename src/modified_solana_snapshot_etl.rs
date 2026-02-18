@@ -2,19 +2,23 @@
 // Source: https://github.com/riptl/solana-snapshot-etl/blob/d1f569b3e9384ba54948d59875da08dfbec4559e/src/archived.rs
 // Source: https://github.com/riptl/solana-snapshot-etl/blob/d1f569b3e9384ba54948d59875da08dfbec4559e/src/lib.rs
 
-use solana_snapshot_etl::{
-    solana::{deserialize_from, AccountsDbFields, DeserializableVersionedBank, SerializableAccountStorageEntry},
-    append_vec::AppendVec, Result, SnapshotError,
-};
 use log::info;
+use solana_snapshot_etl::{
+    append_vec::AppendVec,
+    solana::{
+        deserialize_from, AccountsDbFields, DeserializableVersionedBank,
+        SerializableAccountStorageEntry,
+    },
+    Result, SnapshotError,
+};
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{BufReader, Read};
 use std::path::{Component, Path};
 use std::pin::Pin;
+use std::str::FromStr;
 use std::time::Instant;
 use tar::{Archive, Entries, Entry};
-use std::ffi::OsStr;
-use std::str::FromStr;
 
 fn parse_append_vec_name(name: &OsStr) -> Option<(u64, u64)> {
     let name = name.to_str()?;
@@ -146,10 +150,7 @@ where
             None => return Err(SnapshotError::UnexpectedAppendVec),
             Some(v) => v,
         };
-        let append_vec = AppendVec::new_from_reader(
-            entry,
-            known_vec.accounts_current_len,
-        )?;
+        let append_vec = AppendVec::new_from_reader(entry, known_vec.accounts_current_len)?;
         Ok((slot, id, append_vec))
     }
 

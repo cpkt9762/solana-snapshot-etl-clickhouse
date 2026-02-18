@@ -6,3 +6,6 @@ unpacked_snapshot/
 *.tar
 *.zst
 /test
+!vendor/
+!vendor/solana-snapshot-etl/
+!vendor/solana-snapshot-etl/**

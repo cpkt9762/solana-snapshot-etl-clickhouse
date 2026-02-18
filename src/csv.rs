@@ -1,11 +1,11 @@
 use crate::filter::AccountFilter;
 
+use base64;
 use serde::Serialize;
 use solana_snapshot_etl::append_vec::{AppendVec, StoredAccountMeta};
 use solana_snapshot_etl::append_vec_iter;
 use std::io::Stdout;
 use std::rc::Rc;
-use base64;
 
 pub(crate) struct CsvDumper {
     writer: csv::Writer<Stdout>,
@@ -31,7 +31,7 @@ impl CsvDumper {
         let writer = csv::WriterBuilder::new()
             .has_headers(!noheader)
             .from_writer(std::io::stdout());
-        
+
         Self {
             writer,
             accounts_count: 0,
@@ -68,6 +68,5 @@ impl CsvDumper {
 }
 
 impl Drop for CsvDumper {
-    fn drop(&mut self) {
-    }
+    fn drop(&mut self) {}
 }

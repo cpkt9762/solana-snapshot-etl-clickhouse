@@ -37,8 +37,14 @@ cargo build
 The basic command-line usage is as follows:
 
 ```
-# Extract all accounts
+# Extract all accounts to CSV
 solana-snapshot-gpa snapshot.tar.zst > result.csv
+
+# Build ClickHouse table from snapshot (for fast repeated queries)
+solana-snapshot-gpa --clickhouse-out --clickhouse-url=http://localhost:8123 snapshot.tar.zst
+
+# Query from ClickHouse table
+solana-snapshot-gpa --clickhouse-query --clickhouse-query-url=http://localhost:8123 --pubkey=pubkey1,pubkey2 > result.csv
 
 # Extract specific accounts based on pubkeys
 solana-snapshot-gpa --pubkey=pubkey1,pubkey2,pubkey3 --pubkey=pubkey4,pubkey5 --pubkey=pubkey6 snapshot.tar.zst > result.csv
@@ -116,4 +122,18 @@ cat result.latest.csv | awk -F, -v out="accounts" '{ filename=out"/"$1".json"; p
 
 # startup solana-test-validator with extracted accounts
 solana-test-validator --account-dir accounts --reset 
+```
+
+#### How to use ClickHouse for repeated queries
+
+```bash
+# one-time build from snapshot (requires ClickHouse server running on localhost:8123)
+solana-snapshot-gpa --clickhouse-out --clickhouse-url=http://localhost:8123 snapshot.tar.zst
+
+# query by pubkey
+solana-snapshot-gpa --clickhouse-query --clickhouse-query-url=http://localhost:8123 --pubkey=pubkey1,pubkey2
+
+# query by owner with filters
+solana-snapshot-gpa --clickhouse-query --clickhouse-query-url=http://localhost:8123 \
+  --owner=TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA,size:165,memcmp:0x06@44
 ```

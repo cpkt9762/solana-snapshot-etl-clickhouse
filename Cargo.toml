@@ -12,7 +12,7 @@ keywords = ["solana"]
 # solana-snapshot-etl = "0.3.0"
 # we need to update append_vec.rs with latest StoredMeta and AccountMeta for recent snapshots
 # thanks: https://github.com/riptl/solana-snapshot-etl/pull/62
-solana-snapshot-etl = { git = "https://github.com/riptl/solana-snapshot-etl", rev = "d1f569b" }  
+solana-snapshot-etl = { path = "vendor/solana-snapshot-etl" }
 clap = { version = "3.2.14", features = ["derive"] }
 log = "0.4.17"
 solana-runtime = "1.11.3"
@@ -32,15 +32,18 @@ hex = "0.4.3"
 # Binary deps
 borsh = { version = "0.9.3" }
 crossbeam = { version = "0.8.2" }
+rayon = { version = "1.7" }
+tempfile = { version = "3" }
 csv = { version = "1.1.6" }
 env_logger = { version = "0.9.0" }
 indicatif = { version = "0.17.0-rc.11" }
 libloading = { version = "0.7.3" }
 num_cpus = { version = "1.13.1" }
 reqwest = { version = "0.11.11", features = ["blocking"] }
-rusqlite = { version = "0.28.0", features = ["bundled"] }
 serde_json = { version = "1.0.82" }
 solana-geyser-plugin-interface = { version = "1.11.3" }
 solana-program = { version = "1.11.3" }
 spl-token = { version = "3.3.0" }
 json5 = { version = "0.4.1" }
+openssl = { version = "0.10", features = ["vendored"] }
+native-tls = { version = "0.2", features = ["vendored"] }
