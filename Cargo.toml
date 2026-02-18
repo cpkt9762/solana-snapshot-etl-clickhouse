@@ -1,10 +1,10 @@
 [package]
-name = "solana-snapshot-gpa"
+name = "solana-snapshot-etl-clickhouse"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Efficiently extract accounts from Solana snapshots"
-authors = ["Yugure <yugure.crypto@gmail.com>"]
+description = "Extract Solana snapshot accounts into ClickHouse for fast analytics queries"
+authors = []
 categories = ["cryptography::cryptocurrencies", "database"]
 keywords = ["solana"]
 
